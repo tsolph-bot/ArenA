@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Plan sali – ustawienie stołów</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="claude:search" content="Plan sali klubu bilardowego widziany z góry. Przeciągasz i obracasz jedenaście stołów stojących w tle wokół stołu do gry, a zapisany układ od razu przebudowuje salę w grze ArenA. Układ można też skopiować jako tekst. Inne nazwy: rozmieszczenie stołów, rzut sali, układ sali.">
+<style>
+:root{--gold:#d6b25e;--gold2:#f0d691;--ink:#f4efe4;--mut:#b9b0a0;--line:rgba(214,178,94,.28);--bad:#e0524a;--ok:#63c58a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#14110f;color:var(--ink);font:500 14px/1.4 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;overscroll-behavior:none}
+body{display:flex;flex-direction:column}
+header{padding:10px 14px;display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+h1{margin:0;font:800 19px/1.1 Georgia,"Times New Roman",serif;color:var(--gold2)}
+header p{margin:0;color:var(--mut);font-size:12.5px;flex:1 1 260px}
+button{font:inherit;color:var(--ink);cursor:pointer;padding:8px 13px;border-radius:9px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);font-weight:700}
+button.pri{background:linear-gradient(180deg,#ecd187,#b88d34);color:#1b1205;border-color:transparent}
+button:disabled{opacity:.4;cursor:default}
+#wrap{flex:1;min-height:0;display:flex}
+#stage{flex:1;min-width:0;position:relative;touch-action:none}
+svg{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-select:none}
+aside{width:270px;border-left:1px solid var(--line);padding:12px 14px;overflow:auto}
+aside h2{margin:14px 0 6px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut)}
+aside h2:first-child{margin-top:0}
+.row{display:flex;gap:6px;flex-wrap:wrap}.row button{flex:1 1 auto;padding:7px 8px}
+#sel{min-height:40px;color:var(--mut)}#sel b{color:var(--gold2);font-size:16px}
+#msg{min-height:20px;margin-top:8px;font-size:12.5px;color:var(--ok)}#msg.bad{color:var(--bad)}
+textarea{width:100%;margin-top:6px;border-radius:8px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:var(--ink);font:11.5px/1.3 ui-monospace,Consolas,monospace;padding:6px}
+ul{margin:0;padding-left:18px;color:var(--mut);font-size:12.5px}li{margin:3px 0}
+.t{cursor:grab}.t.drag{cursor:grabbing}
+.lbl{font:700 .34px Arial,sans-serif;fill:#fff;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.nm{font:600 .26px Arial,sans-serif;fill:#d9d2c2;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+@media (max-width:760px){#wrap{flex-direction:column}aside{width:auto;border-left:0;border-top:1px solid var(--line);max-height:42%}}
+</style>
+</head>
+<body>
+<header><h1>Plan sali</h1><p>Przeciągnij stół, żeby go przesunąć. Zaznaczony stół obracasz przyciskami, kółkiem myszy albo klawiszami Q i E. Niebieski stół w środku to stół do gry i zostaje na miejscu.</p><button class="pri" id="bSave">Zapisz układ</button><button id="bDef">Przywróć domyślny</button></header>
+<div id="wrap">
+ <div id="stage"><svg id="sv" xmlns="http://www.w3.org/2000/svg"></svg></div>
+ <aside>
+  <h2>Zaznaczony stół</h2><div id="sel">Kliknij stół na planie.</div>
+  <div class="row" style="margin-top:6px"><button id="rL" title="Obrót w lewo o 15°">⟲ 15°</button><button id="rl" title="Obrót w lewo o 5°">⟲ 5°</button><button id="rr" title="Obrót w prawo o 5°">5° ⟳</button><button id="rR" title="Obrót w prawo o 15°">15° ⟳</button></div>
+  <div id="msg"></div>
+  <h2>Sprawdzenie</h2><ul id="chk"></ul>
+  <h2>Układ jako tekst</h2>
+  <p style="margin:0;color:var(--mut);font-size:12.5px">Ten tekst możesz skopiować i wysłać, żeby układ stał się domyślnym. Możesz też wkleić tu wcześniej skopiowany układ.</p>
+  <textarea id="txt" rows="6" spellcheck="false" aria-label="Układ stołów jako tekst"></textarea>
+  <div class="row" style="margin-top:6px"><button id="bCopy">Kopiuj</button><button id="bLoad">Wczytaj wklejony</button></div>
+ </aside>
+</div>
+<script src="sala.js"></script>
+<script>
+(function () {
+'use strict';
+const $ = id => document.getElementById(id), KEY = 'bilard-sala-uklad', NS = 'http://www.w3.org/2000/svg';
+const TL = 2.54 + .52, TW = 1.27 + .52;                      // obrys stołu z ramą
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), r2 = v => Math.round(v * 100) / 100;
+const DEF = (window.Sala && window.Sala.UKLAD) || { v: 1, sala: { x0: -11, x1: 14, y0: -7.5, y1: 9.5 }, stoly: [], filary: [], stale: [] };
+const B = DEF.sala; let stoly = [], sel = -1;
+const store = { get() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }, set(v) { try { if (v === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, JSON.stringify(v)); return true; } catch (e) { return false; } } };
+const valid = d => d && d.v === DEF.v && Array.isArray(d.stoly) && d.stoly.length === DEF.stoly.length && d.stoly.every(s => s && [s.x, s.y, s.kat].every(Number.isFinite));
+const copy = a => a.map(s => ({ nr: s.nr, x: +s.x, y: +s.y, kat: +s.kat }));
+const msg = (t, bad) => { $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; };
+
+// ---------- rysunek ----------
+const sv = $('sv'); const el = (n, a, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); (p || sv).appendChild(e); return e; };
+// oś Y sali rośnie „w lewo” patrząc w stronę +X, więc na planie odwracamy Y, żeby +Y było u góry
+sv.setAttribute('viewBox', `${B.x0 - .6} ${-B.y1 - .6} ${B.x1 - B.x0 + 1.2} ${B.y1 - B.y0 + 1.2}`); sv.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+const COL = { bar: '#b0641c', drzwi: '#c9b27a', okno: '#c22a2a', 'okno-napis': '#e6dd9a', kanapa: '#2a2a2e', fotel: '#6a4a2e', dart: '#7a2020', pilkarzyki: '#8a7a50', sciana: '#3a2a22', stolik: '#5a4030', logo: '#f4f0e6', podest: '#5a4a3a' };
+function base() {
+  el('rect', { x: B.x0, y: -B.y1, width: B.x1 - B.x0, height: B.y1 - B.y0, fill: '#4a2630', stroke: '#1d6a4a', 'stroke-width': .18 });
+  el('rect', { x: -2.05, y: -1.15, width: 4.1, height: 2.3, fill: 'none', stroke: 'rgba(255,255,255,.22)', 'stroke-width': .03, 'stroke-dasharray': '.12 .1' });
+  for (const s of DEF.stale || []) { const g = el('g', { transform: `translate(${s.x} ${-s.y}) rotate(${-(s.kat || 0)})` }); el('rect', { x: -s.sx / 2, y: -s.sy / 2, width: s.sx, height: s.sy, rx: .06, fill: COL[s.typ] || '#555', opacity: .85 }, g).appendChild(Object.assign(document.createElementNS(NS, 'title'), { textContent: s.nazwa || s.typ })); }
+  for (const s of DEF.stale || []) if (s.nazwa && Math.max(s.sx, s.sy) > 1.6) { const t = el('text', { x: s.x, y: -s.y, class: 'nm' }); t.textContent = s.nazwa; if (s.sy > s.sx * 1.5) t.setAttribute('transform', `rotate(-90 ${s.x} ${-s.y})`); }
+  for (const f of DEF.filary || []) el('rect', { x: f.x - f.sx / 2, y: -f.y - f.sy / 2, width: f.sx, height: f.sy, fill: '#1d7a52', stroke: '#0c3a26', 'stroke-width': .04 }).appendChild(Object.assign(document.createElementNS(NS, 'title'), { textContent: 'Filar' }));
+  const g = el('g', {}); el('rect', { x: -TL / 2, y: -TW / 2, width: TL, height: TW, rx: .12, fill: '#6a3424', stroke: '#c9c9c9', 'stroke-width': .05 }, g); el('rect', { x: -1.27, y: -.635, width: 2.54, height: 1.27, fill: '#1e86c4' }, g); const t = el('text', { x: 0, y: 0, class: 'lbl' }, g); t.textContent = 'GRA';
+}
+const tg = [];
+function draw() {
+  for (const g of tg) g.remove(); tg.length = 0; const bad = clash();
+  stoly.forEach((s, i) => { const g = el('g', { class: 't', transform: `translate(${s.x} ${-s.y}) rotate(${-s.kat})`, 'data-i': i });
+    el('rect', { x: -TL / 2, y: -TW / 2, width: TL, height: TW, rx: .12, fill: '#4a1f16', stroke: bad.has(i) ? '#ff5a4a' : i === sel ? '#f0d691' : '#1a0a06', 'stroke-width': i === sel || bad.has(i) ? .09 : .04 }, g);
+    el('rect', { x: -1.27, y: -.635, width: 2.54, height: 1.27, fill: '#178a52' }, g); el('circle', { cx: 1.27 - .3, cy: 0, r: .08, fill: 'rgba(255,255,255,.55)' }, g);
+    const t = el('text', { x: 0, y: 0, class: 'lbl', transform: `rotate(${s.kat})` }, g); t.textContent = s.nr; tg.push(g); });
+  const s = stoly[sel]; $('sel').innerHTML = s ? `<b>Stół ${s.nr}</b><br>x ${s.x.toFixed(2).replace('.', ',')} m · y ${s.y.toFixed(2).replace('.', ',')} m · obrót ${Math.round(s.kat)}°` : 'Kliknij stół na planie.';
+  for (const id of ['rL', 'rl', 'rr', 'rR']) $(id).disabled = !s;
+  $('txt').value = JSON.stringify({ v: DEF.v, stoly: copy(stoly) }); check(bad);
+}
+// ---------- kolizje: prostokąty obrócone (SAT) z odstępem ----------
+const box = (s, m, L, W) => { const a = s.kat * Math.PI / 180, c = Math.cos(a), n = Math.sin(a), hl = (L || TL) / 2 + m, hw = (W || TW) / 2 + m; return [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].map(p => [s.x + p[0] * c - p[1] * n, s.y + p[0] * n + p[1] * c]); };
+function sat(A, Bx) { for (const P of [A, Bx]) for (let i = 0; i < 4; i++) { const ax = P[(i + 1) % 4][1] - P[i][1], ay = P[i][0] - P[(i + 1) % 4][0]; let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9; for (const p of A) { const d = p[0] * ax + p[1] * ay; a0 = Math.min(a0, d); a1 = Math.max(a1, d); } for (const p of Bx) { const d = p[0] * ax + p[1] * ay; b0 = Math.min(b0, d); b1 = Math.max(b1, d); } if (a1 < b0 || b1 < a0) return false; } return true; }
+const GAP = 0.5;                                              // najmniejszy odstęp między stołami (w klubie narożniki stołów stoją blisko siebie, patrz zdjęcia)
+function clash() { const bad = new Set(), play = box({ x: 0, y: 0, kat: 0 }, 0, 4.1, 2.3);
+  stoly.forEach((s, i) => { const b = box(s, 0); if (sat(b, play)) bad.add(i);
+    for (let j = i + 1; j < stoly.length; j++) if (sat(box(s, GAP / 2), box(stoly[j], GAP / 2))) { bad.add(i); bad.add(j); }
+    for (const f of DEF.filary || []) if (sat(b, box({ x: f.x, y: f.y, kat: 0 }, 0, f.sx, f.sy))) bad.add(i);
+    for (const p of b) if (p[0] < B.x0 + .3 || p[0] > B.x1 - .3 || p[1] < B.y0 + .3 || p[1] > B.y1 - .3) bad.add(i); });
+  return bad; }
+function check(bad) { const n = bad.size; $('chk').innerHTML = n ? `<li style="color:var(--bad)">Stoły zaznaczone na czerwono stoją za blisko siebie (mniej niż ${String(GAP).replace('.', ',')} m), wchodzą w filar, ścianę albo w pole stołu do gry: ${[...bad].map(i => stoly[i].nr).sort((a, b) => a - b).join(', ')}.</li><li>Zapisać można mimo to.</li>` : '<li>Odstępy między stołami są w porządku.</li><li>Żaden stół nie wchodzi w filar, ścianę ani w pole stołu do gry.</li>'; }
+
+// ---------- przeciąganie ----------
+function pt(e) { const p = sv.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; const q = p.matrixTransform(sv.getScreenCTM().inverse()); return { x: q.x, y: -q.y }; }
+let dr = null;
+sv.addEventListener('pointerdown', e => { const g = e.target.closest('.t'); if (!g) { sel = -1; draw(); return; } sel = +g.dataset.i; const p = pt(e), s = stoly[sel]; dr = { i: sel, ox: p.x - s.x, oy: p.y - s.y }; try { sv.setPointerCapture(e.pointerId); } catch (x) { } draw(); tg[sel].classList.add('drag'); e.preventDefault(); });
+sv.addEventListener('pointermove', e => { if (!dr) return; const p = pt(e), s = stoly[dr.i]; s.x = r2(clamp(p.x - dr.ox, B.x0 + .9, B.x1 - .9)); s.y = r2(clamp(p.y - dr.oy, B.y0 + .9, B.y1 - .9)); draw(); tg[dr.i].classList.add('drag'); dirty(); });
+const end = () => { dr = null; draw(); }; sv.addEventListener('pointerup', end); sv.addEventListener('pointercancel', end);
+const rot = d => { const s = stoly[sel]; if (!s) return; s.kat = ((Math.round(s.kat + d) % 360) + 360) % 360; if (s.kat > 180) s.kat -= 360; draw(); dirty(); };
+$('rL').onclick = () => rot(15); $('rl').onclick = () => rot(5); $('rr').onclick = () => rot(-5); $('rR').onclick = () => rot(-15);
+sv.addEventListener('wheel', e => { if (sel < 0) return; e.preventDefault(); rot(e.deltaY > 0 ? -5 : 5); }, { passive: false });
+addEventListener('keydown', e => { if (/TEXTAREA|INPUT/.test(e.target.tagName) || sel < 0) return; const s = stoly[sel], k = e.key.toLowerCase(), st = e.shiftKey ? .5 : .05;
+  if (k === 'q') rot(5); else if (k === 'e') rot(-5); else if (k === 'arrowleft') s.x = r2(s.x - st); else if (k === 'arrowright') s.x = r2(s.x + st); else if (k === 'arrowup') s.y = r2(s.y + st); else if (k === 'arrowdown') s.y = r2(s.y - st); else return; e.preventDefault(); draw(); dirty(); });
+let isDirty = false; const dirty = () => { isDirty = true; msg('Zmiany nie są jeszcze zapisane.', true); };
+
+// ---------- zapis ----------
+$('bSave').onclick = () => { const ok = store.set({ v: DEF.v, stoly: copy(stoly) }); isDirty = !ok; msg(ok ? 'Zapisano. Sala w grze przebuduje się sama.' : 'Ta przeglądarka nie pozwala tu zapisywać. Skopiuj układ jako tekst.', !ok); };
+$('bDef').onclick = () => { stoly = copy(DEF.stoly); sel = -1; const ok = store.set(null); isDirty = false; draw(); msg(ok ? 'Przywrócono układ domyślny.' : 'Przywrócono na planie, ale nie udało się zapisać.', !ok); };
+$('bCopy').onclick = () => { const t = $('txt').value; let p; try { p = navigator.clipboard.writeText(t); } catch (e) { p = Promise.reject(e); } p.then(() => msg('Skopiowano układ do schowka.')).catch(() => { $('txt').focus(); $('txt').select(); msg('Schowek niedostępny. Zaznaczony tekst skopiuj ręcznie.', true); }); };
+$('bLoad').onclick = () => { try { const d = JSON.parse($('txt').value); if (!valid(d)) throw 0; stoly = copy(d.stoly).map((s, i) => Object.assign(s, { nr: DEF.stoly[i].nr })); sel = -1; draw(); dirty(); msg('Wczytano wklejony układ. Zapisz go, żeby zadziałał w grze.', true); } catch (e) { msg('To nie wygląda na skopiowany układ (' + DEF.stoly.length + ' stołów).', true); } };
+
+if (!window.Sala || !window.Sala.UKLAD) msg('Nie wczytał się plik sali (sala.js), więc plan jest pusty.', true);
+{ const d = store.get(); stoly = valid(d) ? copy(d.stoly).map((s, i) => Object.assign(s, { nr: DEF.stoly[i].nr })) : copy(DEF.stoly); }
+base(); draw();
+window.__plan = { get stoly() { return stoly; }, clash, DEF };
+})();
+</script>
+</body>
+</html>

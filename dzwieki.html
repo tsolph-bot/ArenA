@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:search" content="ArenA – odsłuch dźwięków gry bilardowej: uderzenie kijem, zderzenie bil, banda, łuza lekko i mocno, kiks. Osobno dla bilarda i snookera, w sali klubu i na arenie.">
+<title>ArenA – dźwięki</title>
+<style>
+:root{--bg:#0d1311;--pan:#16201c;--line:#26352f;--txt:#e9efe9;--mut:#93a39b;--gold:#c9a24a;--gold2:#e8c871;--felt:#1f6f54}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:920px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:20px;margin:0 0 4px;color:var(--gold2);text-wrap:balance}
+p{margin:0 0 14px;color:var(--mut);max-width:70ch}
+h2{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--mut);margin:20px 0 8px;font-weight:600}
+.top{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:12px 14px;background:var(--pan);border:1px solid var(--line);border-radius:12px}
+.top span{color:var(--mut);font-size:13px;margin-right:6px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg button{background:transparent;color:var(--txt);border:0;padding:8px 13px;font:inherit;font-size:14px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button.on{background:var(--felt);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:8px}
+.b{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:var(--pan);color:var(--txt);border:1px solid var(--line);border-radius:11px;padding:11px 13px;font:inherit;cursor:pointer;min-height:58px;transition:border-color .12s,background .12s}
+.b small{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
+.b:hover{border-color:var(--gold)}
+.b.play{background:#1d2b25;border-color:var(--gold2)}
+.b:focus-visible,.seg button:focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
+#msg{margin-top:14px;color:var(--gold2);font-size:13px;min-height:1.4em}
+@media (prefers-reduced-motion:reduce){.b{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>Dźwięki gry</h1>
+<p>Każdy przycisk gra jeden dźwięk dokładnie tak, jak zabrzmi w grze. Liczba pod nazwą to prędkość w metrach na sekundę, przy której gra go używa. Napisz, który brzmi źle, a poprawię tylko jego.</p>
+<div class="top">
+ <div><span>Gra</span><div class="seg" id="sKind"><button data-v="pool">Bilard</button><button data-v="snooker">Snooker</button></div></div>
+ <div><span>Sala</span><div class="seg" id="sRoom"><button data-v="klub">Klub</button><button data-v="arena">Arena</button></div></div>
+ <div id="rollW"><span>Łuzy</span><div class="seg" id="sRoll"><button data-v="1">Z rynną powrotną</button><button data-v="0">Z koszykiem</button></div></div>
+</div>
+<div id="list"></div>
+<div id="msg" role="status" aria-live="polite"></div>
+</main>
+<script src="dzwiek.js"></script>
+<script>
+'use strict';
+const D = window.Dzwiek, $ = id => document.getElementById(id), S = { kind: 'pool', room: 'klub', roll: 1 };
+// [nazwa, opis, lista kroków: typ, prędkość, opóźnienie w sekundach, czy w łuzie leży już bila]
+const G = [
+ ['Kij uderza w białą', [
+  ['Bardzo lekko', '0,5 m/s', [['cue', .5, 0]]], ['Lekko', '1,2 m/s', [['cue', 1.2, 0]]], ['Średnio', '3 m/s', [['cue', 3, 0]]], ['Mocno', '6 m/s', [['cue', 6, 0]]], ['Rozbicie', '10 m/s', [['cue', 10, 0]]], ['Kiks', 'ześlizg końcówki', [['miscue', 1, 0]]]]],
+ ['Zderzenie bil', [
+  ['Muśnięcie', '0,15 m/s', [['ball', .15, 0]]], ['Lekko', '0,5 m/s', [['ball', .5, 0]]], ['Średnio', '1,5 m/s', [['ball', 1.5, 0]]], ['Mocno', '4 m/s', [['ball', 4, 0]]], ['Bardzo mocno', '7 m/s', [['ball', 7, 0]]]]],
+ ['Banda', [
+  ['Lekko', '0,4 m/s', [['cushion', .4, 0]]], ['Średnio', '1,5 m/s', [['cushion', 1.5, 0]]], ['Mocno', '4 m/s', [['cushion', 4, 0]]]]],
+ ['Łuza', [
+  ['Bila wtacza się lekko', 'spada bez uderzenia w tył', [['drop', 0, 0]]],
+  ['Lekko, w łuzie leży już bila', 'na końcu stuk o drugą bilę', [['drop', 0, 0, 1]]],
+  ['Średnie wbicie', '1,5 m/s w tył łuzy', [['wall', 1.5, 0], ['drop', 1.5, .13]]],
+  ['Mocne wbicie', '3,5 m/s w tył łuzy', [['wall', 3.5, 0], ['drop', 3.5, .1]]],
+  ['Bardzo mocne wbicie', '5 m/s, w łuzie leży bila', [['wall', 5, 0], ['drop', 5, .09, 1]]]]],
+ ['Całe zagrania', [
+  ['Spokojne wbicie', 'kij, bila, łuza', [['cue', 1.6, 0], ['ball', 1.2, .55], ['drop', 0, 1.55]]],
+  ['Mocne wbicie', 'kij, bila, tył łuzy', [['cue', 5, 0], ['ball', 4, .22], ['wall', 3.4, .5], ['drop', 3.4, .6]]],
+  ['Odbicie od dwóch band', 'kij, banda, banda, bila', [['cue', 3.5, 0], ['cushion', 2.6, .4], ['cushion', 1.7, 1.05], ['ball', .9, 1.7]]],
+  ['Rozbicie', 'kij, trójkąt, bandy', 'break']]],
+ ['Pozostałe', [
+  ['Bila ląduje po skoku', '1,5 m/s', [['bed', 1.5, 0]]], ['Bila wypada ze stołu', 'na wykładzinę', [['off', 1, 0]]]]]
+];
+function breakSeq() { // rozbicie: po uderzeniu kija fala zderzeń w trójkącie, potem bandy
+  const q = [['cue', 10, 0]], t0 = .1; let s = 7;
+  const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 16; i++) q.push(['ball', 6.5 * Math.exp(-i * .22) * (.6 + .8 * r()) + .2, t0 + .0012 * i * i * .35 + .004 * i * r()]);
+  for (let i = 0; i < 7; i++) q.push(['cushion', 1 + 3 * r(), t0 + .18 + .5 * r()]);
+  for (let i = 0; i < 6; i++) q.push(['ball', .3 + 1.6 * r(), t0 + .35 + .9 * r()]);
+  q.push(['wall', 2.6, t0 + .62], ['drop', 2.6, t0 + .73]);
+  return q;
+}
+const msg = t => { $('msg').textContent = t || ''; };
+async function run(btn, steps) {
+  if (!D) { msg('Nie udało się wczytać pliku dzwiek.js.'); return; }
+  D.set({ on: true, kind: S.kind, room: S.room });
+  const ok = await D.unlock(); if (!ok && !D.running) { msg('Przeglądarka nie pozwoliła włączyć dźwięku. Sprawdź głośność i wyciszenie urządzenia, potem dotknij przycisku ponownie.'); return; }
+  msg(''); const seq = steps === 'break' ? breakSeq() : steps; let end = 0;
+  for (const [ty, v, dt, more] of seq) { D.play(ty, v, { delay: dt, more: !!more, roll: !!S.roll }); end = Math.max(end, dt + (ty === 'drop' ? .9 : ty === 'off' ? 1 : .25)); }
+  btn.classList.add('play'); setTimeout(() => btn.classList.remove('play'), end * 1000);
+}
+function build() {
+  const L = $('list'); L.textContent = '';
+  for (const [title, items] of G) { const h = document.createElement('h2'); h.textContent = title; const g = document.createElement('div'); g.className = 'grid';
+    for (const [name, sub, steps] of items) { const b = document.createElement('button'); b.className = 'b'; b.type = 'button'; const n = document.createElement('span'), s = document.createElement('small'); n.textContent = name; s.textContent = sub; b.append(n, s); b.onclick = () => run(b, steps); g.append(b); }
+    L.append(h, g); }
+}
+function seg(id, key, num) { const e = $(id), mark = () => { for (const b of e.children) { const on = String(S[key]) === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } };
+  e.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; S[key] = num ? +b.dataset.v : b.dataset.v; mark(); $('rollW').style.display = S.kind === 'snooker' ? 'none' : ''; }; mark(); }
+seg('sKind', 'kind'); seg('sRoom', 'room'); seg('sRoll', 'roll', true); build();
+window.__dz = { S, G, breakSeq };
+</script>
+</body>
+</html>
